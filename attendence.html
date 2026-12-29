@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NASA School Attendance</title>
+<style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+  body { margin: 0; background: #f2f5f9; padding: 15px; }
+  h1 { text-align: center; color: #0b3d91; font-size: 20px; margin: 10px 0 5px; }
+  .date { text-align: center; color: #555; margin-bottom: 15px; font-weight: bold; }
+  .stats { display: flex; gap: 10px; margin-bottom: 15px; }
+  .stat { flex: 1; background: white; border-radius: 12px; padding: 12px 5px; text-align: center; box-shadow: 0 2px 6px rgba(0,0,0,.1); }
+  .stat b { display: block; font-size: 24px; }
+  .stat span { font-size: 12px; color: #555; }
+  .present-num { color: #1a9e4b; }
+  .absent-num { color: #e03131; }
+  select, input { width: 100%; padding: 13px; border: 1px solid #ccc; border-radius: 10px; font-size: 16px; margin-bottom: 12px; background: white; }
+  .student { background: white; border-radius: 12px; padding: 12px; margin-bottom: 10px; display: flex; align-items: center; gap: 10px; box-shadow: 0 2px 6px rgba(0,0,0,.08); }
+  .roll { background: #0b3d91; color: white; min-width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; }
+  .name { flex: 1; font-size: 16px; font-weight: bold; cursor: pointer; }
+  .btn { border: none; border-radius: 8px; padding: 10px 12px; font-weight: bold; cursor: pointer; }
+  .btn-p { background: #c8e6c9; color: #1a9e4b; }
+  .btn-a { background: #ffcdd2; color: #e03131; }
+  .btn-p.active { background: #1a9e4b; color: white; }
+  .btn-a.active { background: #e03131; color: white; }
+  .add-btn { width: 100%; padding: 15px; background: #0b3d91; color: white; border: none; border-radius: 12px; font-size: 17px; font-weight: bold; margin-top: 5px; }
+  .save-btn { width: 100%; padding: 16px; background: #1a9e4b; color: white; border: none; border-radius: 12px; font-size: 17px; font-weight: bold; margin-top: 12px; }
+  .save-btn:disabled { background: #999; }
+  .empty { text-align: center; color: #777; padding: 25px 0; }
+  .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); padding: 20px; }
+  .modal-box { background: white; border-radius: 15px; padding: 20px; margin-top: 60px; }
+  .modal-box h3 { margin-top: 0; }
+  .row { display: flex; gap: 10px; }
+  .row button { flex: 1; padding: 13px; border: none; border-radius: 10px; font-weight: bold; font-size: 15px; }
+  .save { background: #1a9e4b; color: white; }
+  .cancel { background: #ddd; }
+  .del { background: #e03131; color: white; }
+</style>
+</head>
+<body>
+
+<h1>NASA SCHOOL AND COLLEGE<br>NASAR ABAD HARICHAND</h1>
+<div class="date" id="dateText"></div>
+
+<div class="stats">
+  <div class="stat"><b id="total">0</b><span>Total Students</span></div>
+  <div class="stat"><b id="present" class="present-num">0</b><span>Present</span></div>
+  <div class="stat"><b id="absent" class="absent-num">0</b><span>Absent</span></div>
+</div>
+
+<select id="classSelect" onchange="render()"></select>
+
+<div id="list"></div>
+
+<button class="add-btn" onclick="openAdd()">+ Add Student</button>
+<button class="save-btn" id="saveBtn" onclick="saveToSheet()">Save Attendance to Google Sheet</button>
+
+<div class="modal" id="modal">
+  <div class="modal-box">
+    <h3 id="modalTitle">Add Student</h3>
+    <input id="inName" placeholder="Student Name">
+    <input id="inRoll" type="number" placeholder="Roll Number">
+    <input id="inPhone" type="tel" placeholder="Parent WhatsApp Number (03xxxxxxxxx)">
+    <div class="row">
+      <button class="cancel" onclick="closeModal()">Cancel</button>
+      <button class="save" onclick="saveStudent()">Save</button>
+    </div>
+    <div class="row" id="editRow" style="display:none; margin-top:10px;">
+      <button class="del" onclick="deleteStudent()">Delete Student</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzVTATqDV0OmMFipgAfNuVREKkhjXDocJpk2mkY2e_ymTmaA8RS5lR4I4JSTYz5pfI4/exec";
+const classes = ["Nursery","KG","Class 1","Class 2","Class 3","Class 4","Class 5","Class 6","Class 7","Class 8","Class 9","Class 10","Class 11","Class 12"];
+let data = JSON.parse(localStorage.getItem("nasaAttendance") || "{}");
+
+const now = new Date();
+const todayKey = now.getFullYear() + "-" + String(now.getMonth()+1).padStart(2,"0") + "-" + String(now.getDate()).padStart(2,"0");
+const todayText = String(now.getDate()).padStart(2,"0") + "-" + String(now.getMonth()+1).padStart(2,"0") + "-" + now.getFullYear();
+document.getElementById("dateText").textContent = "Date: " + todayText;
+
+let editId = null;
+classes.forEach(c => { if (!data[c]) data[c] = []; });
+
+const sel = document.getElementById("classSelect");
+classes.forEach(c => {
+  let o = document.createElement("option");
+  o.value = c; o.textContent = c;
+  sel.appendChild(o);
+});
+
+// Raat 12 baje ke baad naya din, attendance zero se shuru
+classes.forEach(c => data[c].forEach(s => { if (s.date !== todayKey) s.status = ""; }));
+
+function save() { localStorage.setItem("nasaAttendance", JSON.stringify(data)); }
+
+function render() {
+  const cls = sel.value;
+  const students = [...data[cls]].sort((a,b) => a.roll - b.roll);
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+
+  document.getElementById("total").textContent = students.length;
+  document.getElementById("present").textContent = students.filter(s => s.status === "P").length;
+  document.getElementById("absent").textContent = students.filter(s => s.status === "A").length;
+
+  if (students.length === 0) {
+    list.innerHTML = '<div class="empty">Is class me abhi koi student nahi hai.<br>Neeche Add Student dabao.</div>';
+  }
+
+  students.forEach(s => {
+    const div = document.createElement("div");
+    div.className = "student";
+    div.innerHTML = `
+      <div class="roll">${s.roll}</div>
+      <div class="name" onclick="openEdit(${s.id})">${s.name}</div>
+      <button class="btn btn-p ${s.status==='P'?'active':''}" onclick="mark(${s.id},'P')">Present</button>
+      <button class="btn btn-a ${s.status==='A'?'active':''}" onclick="mark(${s.id},'A')">Absent</button>`;
+    list.appendChild(div);
+  });
+  save();
+}
+
+function mark(id, status) {
+  const cls = sel.value;
+  const s = data[cls].find(x => x.id === id);
+  s.status = status;
+  s.date = todayKey;
+  render();
+
+  if (status === "A") {
+    let phone = s.phone.replace(/\D/g, "");
+    if (phone.startsWith("0")) phone = "92" + phone.slice(1);
+    const msg = `Assalam-o-Alaikum, aap ka bacha ${s.name} (Roll No ${s.roll}, ${cls}) aaj NASA School and College Nasar Abad Harichand me absent hai.`;
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, "_blank");
+  }
+}
+
+async function saveToSheet() {
+  const cls = sel.value;
+  const students = [...data[cls]].sort((a,b) => a.roll - b.roll);
+  if (students.length === 0) { alert("Is class me koi student nahi hai."); return; }
+
+  const notMarked = students.filter(s => !s.status).length;
+  if (notMarked > 0 && !confirm(notMarked + " students ki attendance nahi lagi. Phir bhi save kar dun?")) return;
+
+  const btn = document.getElementById("saveBtn");
+  btn.disabled = true;
+  btn.textContent = "Saving...";
+
+  try {
+    await fetch(SCRIPT_URL, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({
+        className: cls,
+        dateKey: todayKey,
+        dateText: todayText,
+        students: students.map(s => ({ roll: s.roll, name: s.name, phone: s.phone, status: s.status || "" }))
+      })
+    });
+    alert(cls + " ki attendance Google Sheet me bhej di hai. Sheet khol ke check kar lo.");
+  } catch (e) {
+    alert("Save nahi hua. Internet check karke dobara try karo.");
+  }
+
+  btn.disabled = false;
+  btn.textContent = "Save Attendance to Google Sheet";
+}
+
+function openAdd() {
+  editId = null;
+  document.getElementById("modalTitle").textContent = "Add Student - " + sel.value;
+  document.getElementById("inName").value = "";
+  document.getElementById("inRoll").value = "";
+  document.getElementById("inPhone").value = "";
+  document.getElementById("editRow").style.display = "none";
+  document.getElementById("modal").style.display = "block";
+}
+
+function openEdit(id) {
+  const s = data[sel.value].find(x => x.id === id);
+  editId = id;
+  document.getElementById("modalTitle").textContent = "Edit Student";
+  document.getElementById("inName").value = s.name;
+  document.getElementById("inRoll").value = s.roll;
+  document.getElementById("inPhone").value = s.phone;
+  document.getElementById("editRow").style.display = "flex";
+  document.getElementById("modal").style.display = "block";
+}
+
+function closeModal() { document.getElementById("modal").style.display = "none"; }
+
+function saveStudent() {
+  const name = document.getElementById("inName").value.trim();
+  const roll = parseInt(document.getElementById("inRoll").value);
+  const phone = document.getElementById("inPhone").value.trim();
+  if (!name || !roll || !phone) { alert("Teenon cheezen likhna zaroori hain."); return; }
+
+  const cls = sel.value;
+  if (data[cls].some(s => s.roll === roll && s.id !== editId)) {
+    alert("Ye roll number is class me pehle se hai."); return;
+  }
+
+  if (editId) {
+    const s = data[cls].find(x => x.id === editId);
+    s.name = name; s.roll = roll; s.phone = phone;
+  } else {
+    data[cls].push({ id: Date.now(), name, roll, phone, status: "", date: todayKey });
+  }
+  closeModal();
+  render();
+}
+
+function deleteStudent() {
+  if (!confirm("Kya is student ko delete kar dun?")) return;
+  data[sel.value] = data[sel.value].filter(s => s.id !== editId);
+  closeModal();
+  render();
+}
+
+render();
+</script>
+</body>
+</html>
